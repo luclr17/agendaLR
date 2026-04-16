@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Synthèse Agenda Google Calendar</title>
+<script src="https://apis.google.com/js/api.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #f0f4f8; color: #333; min-height: 100vh; }
+  .container { max-width: 860px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.4rem; color: #1a73e8; margin-bottom: 4px; }
+  .subtitle { font-size: 0.85rem; color: #666; margin-bottom: 24px; }
+  .card { background: white; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+  .card h2 { font-size: 0.95rem; font-weight: 600; margin-bottom: 12px; color: #444; }
+  label { display: block; font-size: 0.82rem; color: #555; margin-bottom: 4px; margin-top: 10px; }
+  input[type="text"], input[type="date"] {
+    width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px;
+    font-size: 0.9rem; outline: none; transition: border 0.2s;
+  }
+  input:focus { border-color: #1a73e8; }
+  .row { display: flex; gap: 12px; }
+  .row > div { flex: 1; }
+  button {
+    padding: 9px 18px; border: none; border-radius: 8px; cursor: pointer;
+    font-size: 0.9rem; font-weight: 500; transition: background 0.2s;
+  }
+  .btn-primary { background: #1a73e8; color: white; }
+  .btn-primary:hover { background: #1558c0; }
+  .btn-primary:disabled { background: #aaa; cursor: not-allowed; }
+  .btn-secondary { background: #f1f3f4; color: #444; }
+  .btn-secondary:hover { background: #e2e5e9; }
+  .btn-danger { background: #ea4335; color: white; font-size: 0.8rem; padding: 6px 12px; }
+  .btn-danger:hover { background: #c5221f; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+  #status { font-size: 0.83rem; margin-top: 10px; min-height: 18px; }
+  .status-ok { color: #34a853; }
+  .status-err { color: #ea4335; }
+  .status-info { color: #1a73e8; }
+  .calendar-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: background 0.15s; font-size: 0.88rem; }
+  .calendar-item:hover { background: #f5f5f5; }
+  .calendar-item input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+  .cal-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  .event-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  .event-table th { background: #f8f9fa; padding: 8px 10px; text-align: left; font-weight: 600; border-bottom: 2px solid #e0e0e0; }
+  .event-table td { padding: 7px 10px; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
+  .event-table tr:last-child td { border-bottom: none; }
+  .event-table tr:hover td { background: #fafafa; }
+  .badge { display: inline-block; font-size: 0.75rem; padding: 2px 7px; border-radius: 10px; color: white; white-space: nowrap; }
+  .duration { color: #888; font-size: 0.8rem; }
+  .summary-bar { background: #e8f0fe; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-size: 0.85rem; color: #1a73e8; }
+  .empty { text-align: center; color: #aaa; padding: 30px; font-size: 0.9rem; }
+  .top-bar { display: flex; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+  .top-bar h2 { font-size: 0.95rem; font-weight: 600; color: #444; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #ccc; border-top-color: #1a73e8; border-radius: 50%; animation: spin 0.6s linear infinite; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .help { font-size: 0.78rem; color: #999; margin-top: 6px; }
+  .clientid-row { display: flex; gap: 8px; align-items: flex-end; }
+  .clientid-row input { flex: 1; }
+  #libStatus { font-size: 0.8rem; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>📅 Synthèse Agenda Google Calendar</h1>
+  <p class="subtitle">Listez les événements d'un agenda partagé sur une période donnée.</p>
+
+  <div class="card" id="step1">
+    <h2>1. Connexion Google</h2>
+    <p id="libStatus" style="color:#aaa">⏳ Chargement des bibliothèques Google…</p>
+    <label for="clientId">Google OAuth Client ID</label>
+    <div class="clientid-row">
+      <input type="text" id="clientId" placeholder="xxxx.apps.googleusercontent.com" />
+      <button class="btn-primary" id="connectBtn" onclick="connectGoogle()" disabled>Connecter</button>
+    </div>
+    <p class="help">Votre Client ID reste uniquement dans votre navigateur.</p>
+    <div id="status"></div>
+  </div>
+
+  <div class="card" id="step2" style="display:none">
+    <h2>2. Choisir les agendas</h2>
+    <div id="calendarList"><p class="empty">Chargement des agendas…</p></div>
+    <div class="actions">
+      <button class="btn-secondary" onclick="selectAll(true)">Tout sélectionner</button>
+      <button class="btn-secondary" onclick="selectAll(false)">Tout désélectionner</button>
+      <button class="btn-danger" onclick="signOut()">Déconnexion</button>
+    </div>
+  </div>
+
+  <div class="card" id="step3" style="display:none">
+    <h2>3. Période &amp; Recherche</h2>
+    <div class="row">
+      <div>
+        <label for="dateStart">Date de début</label>
+        <input type="date" id="dateStart" />
+      </div>
+      <div>
+        <label for="dateEnd">Date de fin</label>
+        <input type="date" id="dateEnd" />
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn-primary" id="searchBtn" onclick="searchEvents()">🔍 Rechercher</button>
+    </div>
+  </div>
+
+  <div class="card" id="step4" style="display:none">
+    <div class="top-bar">
+      <h2>📋 Résultats</h2>
+      <button class="btn-secondary" style="margin-left:auto" onclick="exportCSV()">⬇ Export CSV</button>
+    </div>
+    <div id="summaryBar"></div>
+    <div id="results"></div>
+  </div>
+</div>
+
+<script>
+let tokenClient, allEvents = [];
+
+function checkLibsReady() {
+  if (typeof gapi !== 'undefined' && typeof google !== 'undefined') {
+    const el = document.getElementById('libStatus');
+    el.textContent = '✅ Bibliothèques Google chargées.';
+    el.style.color = '#34a853';
+    document.getElementById('connectBtn').disabled = false;
+  } else {
+    setTimeout(checkLibsReady, 300);
+  }
+}
+window.addEventListener('load', checkLibsReady);
+
+async function connectGoogle() {
+  const clientId = document.getElementById('clientId').value.trim();
+  if (!clientId) return setStatus('Veuillez entrer votre Client ID.', 'err');
+  setStatus('<span class="spinner"></span>Initialisation…', 'info');
+  document.getElementById('connectBtn').disabled = true;
+
+  try {
+    await new Promise(res => gapi.load('client', res));
+    await gapi.client.init({});
+    await gapi.client.load('https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest');
+
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: 'https://www.googleapis.com/auth/calendar.readonly',
+      callback: onTokenResponse,
+      error_callback: e => {
+        setStatus('Erreur OAuth : ' + (e.message || e.type), 'err');
+        document.getElementById('connectBtn').disabled = false;
+      }
+    });
+    tokenClient.requestAccessToken({ prompt: 'consent' });
+  } catch(e) {
+    setStatus('Erreur : ' + e.message, 'err');
+    document.getElementById('connectBtn').disabled = false;
+  }
+}
+
+function onTokenResponse(resp) {
+  if (resp.error) {
+    setStatus('Erreur : ' + resp.error, 'err');
+    document.getElementById('connectBtn').disabled = false;
+    return;
+  }
+  setStatus('Connecté ✔', 'ok');
+  document.getElementById('step1').style.display = 'none';
+  document.getElementById('step2').style.display = '';
+  document.getElementById('step3').style.display = '';
+  setDefaultDates();
+  loadCalendars();
+}
+
+function signOut() {
+  const token = gapi.client.getToken();
+  if (token) google.accounts.oauth2.revoke(token.access_token, () => location.reload());
+  else location.reload();
+}
+
+async function loadCalendars() {
+  try {
+    const r = await gapi.client.calendar.calendarList.list({ minAccessRole: 'reader' });
+    const div = document.getElementById('calendarList');
+    div.innerHTML = '';
+    (r.result.items || []).forEach(cal => {
+      const color = cal.backgroundColor || '#4285f4';
+      const safeId = cal.id.replace(/[^a-zA-Z0-9]/g, '_');
+      div.innerHTML += `<div class="calendar-item">
+        <input type="checkbox" id="cal_${safeId}" value="${escAttr(cal.id)}" checked />
+        <span class="cal-dot" style="background:${color}"></span>
+        <label for="cal_${safeId}" style="margin:0;cursor:pointer">${escHtml(cal.summary)}</label>
+      </div>`;
+    });
+  } catch(e) {
+    document.getElementById('calendarList').innerHTML = '<p class="empty">Erreur : ' + e.message + '</p>';
+  }
+}
+
+function selectAll(v) {
+  document.querySelectorAll('#calendarList input[type=checkbox]').forEach(c => c.checked = v);
+}
+
+function setDefaultDates() {
+  const today = new Date();
+  document.getElementById('dateStart').value = fmt(new Date(today.getFullYear(), today.getMonth(), 1));
+  document.getElementById('dateEnd').value = fmt(today);
+}
+const fmt = d => d.toISOString().split('T')[0];
+
+async function searchEvents() {
+  const start = document.getElementById('dateStart').value;
+  const end = document.getElementById('dateEnd').value;
+  if (!start || !end) return alert('Veuillez sélectionner les deux dates.');
+  if (start > end) return alert('La date de début doit être avant la date de fin.');
+  const selected = [...document.querySelectorAll('#calendarList input:checked')].map(c => c.value);
+  if (!selected.length) return alert('Sélectionnez au moins un agenda.');
+
+  const btn = document.getElementById('searchBtn');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Recherche…';
+
+  const timeMin = new Date(start + 'T00:00:00').toISOString();
+  const timeMax = new Date(end + 'T23:59:59').toISOString();
+  allEvents = [];
+
+  for (const calId of selected) {
+    const calEl = document.querySelector(`input[value="${CSS.escape(calId)}"]`);
+    const calColor = calEl?.parentElement.querySelector('.cal-dot')?.style.background || '#4285f4';
+    const calName = calEl?.parentElement.querySelector('label')?.textContent.trim() || calId;
+    let pageToken = null;
+    do {
+      const params = { calendarId: calId, timeMin, timeMax, singleEvents: true, orderBy: 'startTime', maxResults: 250 };
+      if (pageToken) params.pageToken = pageToken;
+      try {
+        const r = await gapi.client.calendar.events.list(params);
+        (r.result.items || []).forEach(ev => allEvents.push({ ...ev, _calName: calName, _calColor: calColor }));
+        pageToken = r.result.nextPageToken || null;
+      } catch(e) { pageToken = null; }
+    } while (pageToken);
+  }
+
+  allEvents.sort((a, b) => (a.start?.dateTime || a.start?.date || '').localeCompare(b.start?.dateTime || b.start?.date || ''));
+  btn.disabled = false; btn.innerHTML = '🔍 Rechercher';
+  renderResults(start, end);
+}
+
+function renderResults(start, end) {
+  document.getElementById('step4').style.display = '';
+  document.getElementById('summaryBar').innerHTML =
+    `<div class="summary-bar"><strong>${allEvents.length}</strong> événement${allEvents.length !== 1 ? 's' : ''} entre le <strong>${fmtDate(start)}</strong> et le <strong>${fmtDate(end)}</strong>.</div>`;
+  const div = document.getElementById('results');
+  if (!allEvents.length) { div.innerHTML = '<p class="empty">Aucun événement sur cette période.</p>'; return; }
+  let html = `<table class="event-table"><thead><tr><th>Date</th><th>Heure</th><th>Durée</th><th>Titre</th><th>Agenda</th></tr></thead><tbody>`;
+  allEvents.forEach(ev => {
+    const { dateStr, timeStr, dur } = parseEvent(ev);
+    html += `<tr><td>${dateStr}</td><td>${timeStr}</td><td class="duration">${dur}</td><td>${escHtml(ev.summary || '(Sans titre)')}</td><td><span class="badge" style="background:${ev._calColor}">${escHtml(ev._calName)}</span></td></tr>`;
+  });
+  html += '</tbody></table>';
+  div.innerHTML = html;
+}
+
+function parseEvent(ev) {
+  let dateStr = '', timeStr = '', dur = '';
+  const s = ev.start, e = ev.end;
+  if (s?.dateTime) {
+    const sd = new Date(s.dateTime), ed = new Date(e.dateTime);
+    dateStr = sd.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+    timeStr = sd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' – ' + ed.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const mins = Math.round((ed - sd) / 60000);
+    dur = mins < 60 ? mins + ' min' : Math.floor(mins/60) + 'h' + (mins%60 ? String(mins%60).padStart(2,'0') : '');
+  } else if (s?.date) {
+    const sd = new Date(s.date + 'T00:00:00'), ed = new Date(e.date + 'T00:00:00');
+    dateStr = sd.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+    timeStr = 'Journée entière';
+    const days = Math.round((ed - sd) / 86400000);
+    dur = days <= 1 ? '1 jour' : days + ' jours';
+  }
+  return { dateStr, timeStr, dur };
+}
+
+function exportCSV() {
+  if (!allEvents.length) return;
+  const rows = [['Date','Heure','Durée','Titre','Agenda']];
+  allEvents.forEach(ev => { const { dateStr, timeStr, dur } = parseEvent(ev); rows.push([dateStr, timeStr, dur, ev.summary || '', ev._calName]); });
+  const csv = rows.map(r => r.map(c => '"' + String(c).replace(/"/g,'""') + '"').join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })); a.download = 'synthese_agenda.csv'; a.click();
+}
+
+function setStatus(msg, type) { const el = document.getElementById('status'); el.className = 'status-' + type; el.innerHTML = msg; }
+const fmtDate = s => new Date(s + 'T00:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+const escHtml = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const escAttr = s => String(s).replace(/"/g,'&quot;');
+</script>
+</body>
+</html>
